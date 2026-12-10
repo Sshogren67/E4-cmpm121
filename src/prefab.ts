@@ -3,6 +3,9 @@ import { Actor, type Arena, WIDTH } from "./actors.ts";
 
 export type EnemyKind = "drone" | "dart" | "turret" | "lancer";
 
+type MoveBehavior = (sprite: Enemy, arena: Arena) => void;
+type FireBehavior = (sprite: Enemy, arena: Arena) => void;
+
 export interface EnemyStats {
   texture: string;
   hp: number;
@@ -10,7 +13,66 @@ export interface EnemyStats {
   radius: number;
   dropChance: number;
   canShoot?: boolean;
+  move: MoveBehavior;
+  fire?: FireBehavior;
 }
+
+function aim(from: { x: number; y: number }, arena: Arena): number {
+  return Math.atan2(arena.player.y - from.y, arena.player.x - from.x);
+}
+
+const droneMoveAndFire = {
+  move: (sprite: Enemy, _arena: Arena) => {
+    sprite.y += 1.5;
+    sprite.x = sprite.homeX + Math.sin(sprite.age * 0.045) * 46 * sprite.side;
+  },
+  fire: (sprite: Enemy, arena: Arena) => {
+    if (sprite.age % 100 !== 60 || !arena.rng.chance(0.35)) return;
+    arena.fire(sprite.x, sprite.y, aim(sprite, arena), 2.4);
+  },
+};
+
+const dartMoveAndFire = {
+  move: (sprite: Enemy, arena: Arena) => {
+    if (sprite.age < 50) {
+      sprite.y += 1.2;
+    } else {
+      if (sprite.age === 50) {
+        sprite.heading = Math.sign(arena.player.x - sprite.x) * 1.4;
+      }
+      sprite.y += 5.2;
+      sprite.x += sprite.heading;
+    }
+  },
+};
+
+const turretMoveAndFire = {
+  move: (sprite: Enemy, _arena: Arena) => {
+    if (sprite.age < 70) sprite.y += 1.6;
+    else if (sprite.age > 420) sprite.y += 1.2;
+    sprite.rotation += 0.02;
+  },
+  fire: (sprite: Enemy, arena: Arena) => {
+    const t = sprite.age - 80;
+    if (t < 0 || sprite.age > 420 || t % 100 > 40 || t % 8 !== 0) return;
+    arena.fire(sprite.x, sprite.y, aim(sprite, arena), 3.4);
+  },
+};
+
+const lancerMoveAndFire = {
+  move: (sprite: Enemy, _arena: Arena) => {
+    sprite.x += 2.4 * sprite.side;
+    sprite.y += 0.35;
+  },
+  fire: (sprite: Enemy, arena: Arena) => {
+    if (sprite.age % 40 !== 20 || sprite.x < 20 || sprite.x > WIDTH - 20) {
+      return;
+    }
+    for (const spread of [-0.25, 0, 0.25]) {
+      arena.fire(sprite.x, sprite.y + 8, Math.PI / 2 + spread, 2.6);
+    }
+  },
+};
 
 export const ENEMY_KINDS: Record<EnemyKind, EnemyStats> = {
   drone: {
@@ -20,6 +82,8 @@ export const ENEMY_KINDS: Record<EnemyKind, EnemyStats> = {
     radius: 13,
     dropChance: 0.015,
     canShoot: true,
+    move: droneMoveAndFire.move,
+    fire: droneMoveAndFire.fire,
   },
   dart: {
     texture: "dart",
@@ -28,6 +92,7 @@ export const ENEMY_KINDS: Record<EnemyKind, EnemyStats> = {
     radius: 12,
     dropChance: 0.015,
     canShoot: false,
+    move: dartMoveAndFire.move,
   },
   turret: {
     texture: "turret",
@@ -36,6 +101,8 @@ export const ENEMY_KINDS: Record<EnemyKind, EnemyStats> = {
     radius: 19,
     dropChance: 0.3,
     canShoot: true,
+    move: turretMoveAndFire.move,
+    fire: turretMoveAndFire.fire,
   },
   lancer: {
     texture: "lancer",
@@ -44,29 +111,25 @@ export const ENEMY_KINDS: Record<EnemyKind, EnemyStats> = {
     radius: 15,
     dropChance: 0.06,
     canShoot: true,
+    move: lancerMoveAndFire.move,
+    fire: lancerMoveAndFire.fire,
   },
 };
 
-function aim(from: { x: number; y: number }, arena: Arena): number {
-  return Math.atan2(arena.player.y - from.y, arena.player.x - from.x);
-}
-
 /**
- * Base class for everything the player can shoot or pick up: enemies, the
- * boss and power-ups.
+ * Base class for enemies: things that move, shoot, take damage, and score points.
  */
-export class ShmupPrefabSprite extends Actor {
+export class Enemy extends Actor {
   maxHp: number;
   flash = 0;
   heading = 0;
-  // spin: turrets rotate using this
   spin = 0;
 
   constructor(
     scene: Phaser.Scene,
     x: number,
     y: number,
-    public kind: EnemyKind | "boss" | string,
+    public kind: EnemyKind,
     public hp: number,
     public score: number,
     radius: number,
@@ -78,80 +141,18 @@ export class ShmupPrefabSprite extends Actor {
     this.maxHp = hp;
   }
 
-  get canShoot(): boolean {
-    if (this.kind === "boss") return true;
-    if (this.kind in ENEMY_KINDS) {
-      return ENEMY_KINDS[this.kind as EnemyKind].canShoot ?? false;
-    }
-    return false;
-  }
-
-  get isPickup(): boolean {
-    return this.score === 0;
-  }
-
   step(arena: Arena): void {
     this.age++;
     const { x, y } = this;
-    this.moveByKind(arena);
+    const stats = ENEMY_KINDS[this.kind];
+    stats.move(this, arena);
     this.vx = this.x - x;
     this.vy = this.y - y;
-    if (this.canShoot) this.fireWeapon(arena);
+    if (stats.fire) stats.fire(this, arena);
     this.flash = Math.max(0, this.flash - 1);
     if (this.flash > 0) {
       this.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
     } else this.clearTint();
-  }
-
-  moveByKind(arena: Arena): void {
-    switch (this.kind) {
-      case "drone":
-        this.y += 1.5;
-        this.x = this.homeX + Math.sin(this.age * 0.045) * 46 * this.side;
-        break;
-      case "dart":
-        // Drift in slowly, then commit to a dive toward where the player was.
-        if (this.age < 50) {
-          this.y += 1.2;
-        } else {
-          if (this.age === 50) {
-            this.heading = Math.sign(arena.player.x - this.x) * 1.4;
-          }
-          this.y += 5.2;
-          this.x += this.heading;
-        }
-        break;
-      case "turret":
-        if (this.age < 70) this.y += 1.6;
-        else if (this.age > 420) this.y += 1.2;
-        this.rotation += 0.02;
-        break;
-      case "lancer":
-        this.x += 2.4 * this.side;
-        this.y += 0.35;
-        break;
-    }
-  }
-
-  fireWeapon(arena: Arena): void {
-    switch (this.kind) {
-      case "drone":
-        if (this.age % 100 !== 60 || !arena.rng.chance(0.35)) return;
-        arena.fire(this.x, this.y, aim(this, arena), 2.4);
-        break;
-      case "turret": {
-        const t = this.age - 80;
-        if (t < 0 || this.age > 420 || t % 100 > 40 || t % 8 !== 0) return;
-        arena.fire(this.x, this.y, aim(this, arena), 3.4);
-        break;
-      }
-      case "lancer":
-        if (this.age % 40 !== 20 || this.x < 20 || this.x > WIDTH - 20) return;
-        for (const spread of [-0.25, 0, 0.25]) {
-          arena.fire(this.x, this.y + 8, Math.PI / 2 + spread, 2.6);
-        }
-        break;
-    }
   }
 
   get fraction(): number {
@@ -162,9 +163,8 @@ export class ShmupPrefabSprite extends Actor {
     return 1;
   }
 
-  /** Returns true when this hit destroys the prefab. */
+  /** Returns true when this hit destroys the enemy. */
   takeDamage(amount: number): boolean {
-    if (this.isPickup) return false;
     this.hp -= amount;
     this.flash = 3;
     return this.hp <= 0;
@@ -172,7 +172,7 @@ export class ShmupPrefabSprite extends Actor {
 }
 
 /** The Warden: a three-phase finale whose attacks escalate as it weakens. */
-export class ShmupBoss extends ShmupPrefabSprite {
+export class ShmupBoss extends Enemy {
   readonly core: Phaser.GameObjects.Image;
 
   constructor(scene: Phaser.Scene) {
@@ -180,7 +180,7 @@ export class ShmupBoss extends ShmupPrefabSprite {
       scene,
       WIDTH / 2,
       -90,
-      "boss",
+      "drone",
       900,
       10000,
       46,
@@ -188,6 +188,7 @@ export class ShmupBoss extends ShmupPrefabSprite {
       WIDTH / 2,
       1,
     );
+    this.kind = "boss" as never;
     this.core = scene.add.image(this.x, this.y, "boss-core").setBlendMode(
       Phaser.BlendModes.ADD,
     );
@@ -206,11 +207,9 @@ export class ShmupBoss extends ShmupPrefabSprite {
     return this.arrived ? super.takeDamage(amount) : false;
   }
 
-  // the Warden attacks from step() instead
-  override fireWeapon(): void {}
-
   override step(arena: Arena): void {
-    super.step(arena);
+    this.age++;
+    const { x, y } = this;
     if (!this.arrived) {
       this.y += 1.4;
     } else {
@@ -218,6 +217,12 @@ export class ShmupBoss extends ShmupPrefabSprite {
       this.x = WIDTH / 2 + Math.sin((this.age - 150) * sway) * 140;
       this.attack(arena, this.age - 150);
     }
+    this.vx = this.x - x;
+    this.vy = this.y - y;
+    this.flash = Math.max(0, this.flash - 1);
+    if (this.flash > 0) {
+      this.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+    } else this.clearTint();
     this.core.setPosition(this.x, this.y + 6);
     this.core.setScale(1 + 0.15 * Math.sin(this.age * (0.08 * this.phase())));
   }
@@ -260,28 +265,20 @@ export class ShmupBoss extends ShmupPrefabSprite {
   }
 }
 
-export class ShmupPowerUp extends ShmupPrefabSprite {
-  constructor(scene: Phaser.Scene, x: number, y: number, kind) {
-    super(scene, x, y, kind, 0, 0, 14, 0, x, 1);
+/**
+ * Power-ups: things that move, don't collide with damage, and can't be hurt.
+ */
+export class ShmupPowerUp extends Actor {
+  constructor(scene: Phaser.Scene, x: number, y: number, public kind: string) {
+    super(scene, x, y, kind, 14);
   }
 
-  override step(): void {
+  step(): void {
     this.age++;
     this.y += 1.1;
     this.rotation += 0.04;
     this.setScale(1 + 0.12 * Math.sin(this.age * 0.15));
   }
-
-  // power-ups can't shoot
-  override fireWeapon(): void {}
-
-  // power-ups can't be hurt
-  override takeDamage(): boolean {
-    return false;
-  }
-
-  // power-ups have no boss phases
-  override phase(): number {
-    return 0;
-  }
 }
+
+export type ShmupPrefabSprite = Enemy;

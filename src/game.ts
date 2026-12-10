@@ -8,6 +8,7 @@ import {
   WIDTH,
 } from "./actors.ts";
 import {
+  Enemy,
   ENEMY_KINDS,
   type EnemyKind,
   ShmupBoss,
@@ -323,7 +324,7 @@ export class GameScene extends Phaser.Scene implements Arena {
     const kind = _kind as EnemyKind;
     const stats = ENEMY_KINDS[kind];
     this.enemies.push(
-      new ShmupPrefabSprite(
+      new Enemy(
         this,
         x,
         y,
@@ -469,9 +470,9 @@ export class GameScene extends Phaser.Scene implements Arena {
     x: number,
     y: number,
     i: number,
-  ): ShmupPrefabSprite {
+  ): Enemy {
     const stats = ENEMY_KINDS[kind as EnemyKind];
-    return new ShmupPrefabSprite(
+    return new Enemy(
       this,
       x,
       y,
