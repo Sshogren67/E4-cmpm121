@@ -29,6 +29,9 @@
   --corner-radius: 10px;
   --perspective: 900px;
   --meter-height: 10px;
+  --pip-width: 22px;
+  --cell-radius: 2px;
+  --stop-dot-size: 12px;
 }
 
 * {
@@ -123,10 +126,15 @@ output {
 }
 
 .pip {
+  width: var(--pip-width);
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
   color: var(--color-pink);
 }
 
 .cell {
+  flex: 1;
+  border-radius: var(--cell-radius);
   color: var(--color-yellow);
 }
 
@@ -190,6 +198,12 @@ output {
   color: var(--color-muted);
 }
 
+.stop-dot {
+  width: var(--stop-dot-size);
+  height: var(--stop-dot-size);
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
 .stop[data-state="cleared"] {
   color: var(--color-cyan);
 }
