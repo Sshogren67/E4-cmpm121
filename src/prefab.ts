@@ -1,13 +1,59 @@
 import Phaser from "phaser";
 import { Actor, type Arena, WIDTH } from "./actors.ts";
 
+export type EnemyKind = "drone" | "dart" | "turret" | "lancer";
+
+export interface EnemyStats {
+  texture: string;
+  hp: number;
+  score: number;
+  radius: number;
+  dropChance: number;
+  canShoot?: boolean;
+}
+
+export const ENEMY_KINDS: Record<EnemyKind, EnemyStats> = {
+  drone: {
+    texture: "drone",
+    hp: 2,
+    score: 100,
+    radius: 13,
+    dropChance: 0.015,
+    canShoot: true,
+  },
+  dart: {
+    texture: "dart",
+    hp: 1,
+    score: 150,
+    radius: 12,
+    dropChance: 0.015,
+    canShoot: false,
+  },
+  turret: {
+    texture: "turret",
+    hp: 12,
+    score: 400,
+    radius: 19,
+    dropChance: 0.3,
+    canShoot: true,
+  },
+  lancer: {
+    texture: "lancer",
+    hp: 4,
+    score: 250,
+    radius: 15,
+    dropChance: 0.06,
+    canShoot: true,
+  },
+};
+
 function aim(from: { x: number; y: number }, arena: Arena): number {
   return Math.atan2(arena.player.y - from.y, arena.player.x - from.x);
 }
 
 /**
  * Base class for everything the player can shoot or pick up: enemies, the
- * boss and power-ups. kind is the prefab's name and also its texture key.
+ * boss and power-ups.
  */
 export class ShmupPrefabSprite extends Actor {
   maxHp: number;
@@ -20,18 +66,28 @@ export class ShmupPrefabSprite extends Actor {
     scene: Phaser.Scene,
     x: number,
     y: number,
-    public kind: string,
+    public kind: EnemyKind | "boss" | string,
     public hp: number,
     public score: number,
     radius: number,
     public dropChance: number,
-    public canShoot: boolean,
-    public isPickup: boolean,
     public homeX: number,
     public side: number,
   ) {
-    super(scene, x, y, kind, radius);
+    super(scene, x, y, String(kind), radius);
     this.maxHp = hp;
+  }
+
+  get canShoot(): boolean {
+    if (this.kind === "boss") return true;
+    if (this.kind in ENEMY_KINDS) {
+      return ENEMY_KINDS[this.kind as EnemyKind].canShoot ?? false;
+    }
+    return false;
+  }
+
+  get isPickup(): boolean {
+    return this.score === 0;
   }
 
   step(arena: Arena): void {
@@ -129,8 +185,6 @@ export class ShmupBoss extends ShmupPrefabSprite {
       10000,
       46,
       0,
-      true,
-      false,
       WIDTH / 2,
       1,
     );
@@ -208,7 +262,7 @@ export class ShmupBoss extends ShmupPrefabSprite {
 
 export class ShmupPowerUp extends ShmupPrefabSprite {
   constructor(scene: Phaser.Scene, x: number, y: number, kind) {
-    super(scene, x, y, kind, 0, 0, 14, 0, false, true, x, 1);
+    super(scene, x, y, kind, 0, 0, 14, 0, x, 1);
   }
 
   override step(): void {

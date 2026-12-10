@@ -7,7 +7,13 @@ import {
   Player,
   WIDTH,
 } from "./actors.ts";
-import { ShmupBoss, ShmupPowerUp, ShmupPrefabSprite } from "./prefab.ts";
+import {
+  ENEMY_KINDS,
+  type EnemyKind,
+  ShmupBoss,
+  ShmupPowerUp,
+  ShmupPrefabSprite,
+} from "./prefab.ts";
 import type { Hud } from "./hud.ts";
 import type { LaunchOptions } from "./main.ts";
 import { AutoPilot, KeyboardPilot, type Pilot } from "./pilots.ts";
@@ -314,18 +320,18 @@ export class GameScene extends Phaser.Scene implements Arena {
   }
 
   summon(_kind: string, x: number, y: number): void {
+    const kind = _kind as EnemyKind;
+    const stats = ENEMY_KINDS[kind];
     this.enemies.push(
       new ShmupPrefabSprite(
         this,
         x,
         y,
-        "drone",
-        2,
-        100,
-        13,
-        0.015,
-        true,
-        false,
+        kind,
+        stats.hp,
+        stats.score,
+        stats.radius,
+        stats.dropChance,
         x,
         x < WIDTH / 2 ? 1 : -1,
       ),
@@ -464,24 +470,16 @@ export class GameScene extends Phaser.Scene implements Arena {
     y: number,
     i: number,
   ): ShmupPrefabSprite {
-    const stats = {
-      drone: [2, 100, 13, 0.015, true] as const,
-      dart: [1, 150, 12, 0.015, false] as const,
-      turret: [12, 400, 19, 0.3, true] as const,
-      lancer: [4, 250, 15, 0.06, true] as const,
-    }[kind];
-    const [hp, score, radius, dropChance, canShoot] = stats;
+    const stats = ENEMY_KINDS[kind as EnemyKind];
     return new ShmupPrefabSprite(
       this,
       x,
       y,
-      kind,
-      hp,
-      score,
-      radius,
-      dropChance,
-      canShoot,
-      false,
+      kind as EnemyKind,
+      stats.hp,
+      stats.score,
+      stats.radius,
+      stats.dropChance,
       x,
       i % 2 === 0 ? 1 : -1,
     );
