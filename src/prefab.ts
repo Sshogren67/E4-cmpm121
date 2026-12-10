@@ -129,7 +129,7 @@ export class Enemy extends Actor {
     scene: Phaser.Scene,
     x: number,
     y: number,
-    public kind: EnemyKind,
+    public kind: EnemyKind | "boss",
     public hp: number,
     public score: number,
     radius: number,
@@ -137,11 +137,18 @@ export class Enemy extends Actor {
     public homeX: number,
     public side: number,
   ) {
-    super(scene, x, y, String(kind), radius);
+    super(
+      scene,
+      x,
+      y,
+      kind === "boss" ? kind : ENEMY_KINDS[kind].texture,
+      radius,
+    );
     this.maxHp = hp;
   }
 
   step(arena: Arena): void {
+    if (this.kind === "boss") return;
     this.age++;
     const { x, y } = this;
     const stats = ENEMY_KINDS[this.kind];
@@ -180,7 +187,7 @@ export class ShmupBoss extends Enemy {
       scene,
       WIDTH / 2,
       -90,
-      "drone",
+      "boss",
       900,
       10000,
       46,
@@ -188,7 +195,6 @@ export class ShmupBoss extends Enemy {
       WIDTH / 2,
       1,
     );
-    this.kind = "boss" as never;
     this.core = scene.add.image(this.x, this.y, "boss-core").setBlendMode(
       Phaser.BlendModes.ADD,
     );
